@@ -1,0 +1,3 @@
+# Standortlisten und Backups bleiben privat
+*.csv
+*.json

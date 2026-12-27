@@ -1,0 +1,16 @@
+<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="strict-origin-when-cross-origin"><title>Check-in-Planer</title><style>/*LEAFLETCSS*/
+/*APPCSS*/</style></head><body><main>
+<section id="plan" class="on"><div id="live" class="msg" role="status"></div><div id="map"></div>
+<div class="seg" id="kind"><button class="on" data-v="way" aria-pressed="true">Weg mit Ziel</button><button data-v="tour" aria-pressed="false">Rundtour</button></div>
+<label for="from">Start (leer = mein Standort)</label><div class="row"><input id="from" placeholder="Mein Standort"><button id="here" class="fix">Leeren</button></div>
+<div id="toBox"><label for="to">Ziel</label><input id="to" placeholder="Straße, Hausnummer, Ort"></div>
+<label>Unterwegs mit</label><div class="seg" id="mode"><button class="on" data-v="foot" aria-pressed="true">Zu Fuß</button><button data-v="bike" aria-pressed="false">Rad</button><button data-v="car" aria-pressed="false">Auto</button></div>
+<div class="row"><div><label for="bud" id="budL">Umweg-Budget (Minuten zusätzlich)</label><input id="bud" type="number" inputmode="numeric" min="1" value="10"></div><div><label for="dwell">Minuten pro Check-in</label><input id="dwell" type="number" inputmode="decimal" min="0" step="0.5"></div></div>
+<button id="go" class="p w">Beste Route finden</button><button id="track" class="w">Unterwegs-Modus starten</button>
+<div id="msg" class="msg" role="status"></div><div id="res"></div></section>
+<section id="orte"><h2>Standorte (<span id="cnt">0</span>)</h2><div class="card"><label for="txt">Pro Zeile: Name; Adresse; Breitengrad; Längengrad. Ohne Koordinaten wird die Adresse gesucht.</label><textarea id="txt" rows="5" placeholder="Beispielbar; Musterstraße 1, 10999 Berlin; 52.4990; 13.4180"></textarea><button id="imp" class="p w">Importieren</button><label for="file">Oder Datei wählen (CSV mit Semikolon oder JSON)</label><input id="file" type="file" accept=".csv,.json,.txt"><div id="impMsg" class="msg" role="status"></div><div class="row"><button id="demo" class="w">Demo-Daten laden</button><button id="undemo" class="w">Demo-Daten entfernen</button></div><button id="share" class="w">Standortliste für Freunde exportieren</button></div>
+<label for="q">Suchen</label><input id="q" type="search"><div class="card" id="plist"></div></section>
+<section id="dash"><h2>Dashboard</h2><div class="tiles" id="tiles"></div><div class="card"><b>Punkte pro Tag, letzte 14 Tage</b><div id="tip" class="mute"></div><div id="chart"></div></div><h2>Verlauf</h2><div class="card" id="hist"></div><h2>Sicherung</h2><div class="card"><button id="backup" class="w" style="margin-top:0">Backup herunterladen</button><label for="restore">Backup einspielen</label><input id="restore" type="file" accept=".json"></div></section>
+</main><nav><button class="on" data-t="plan">Route</button><button data-t="orte">Orte</button><button data-t="dash">Dashboard</button></nav>
+<script>/*LEAFLETJS*/</script><script>/*SOLVER*/
+/*APP*/</script></body></html>
