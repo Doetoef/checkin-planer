@@ -1,6 +1,6 @@
 const $=id=>document.getElementById(id), KEY='checkin-planer-v1';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-let S={places:[],log:[],pts:5,dwell:{foot:1,bike:2,car:5}};
+let S={places:[],log:[],pts:5,secs:5,park:2};
 try{ S={...S,...JSON.parse(localStorage.getItem(KEY)||'{}')}; }catch(e){}
 const save=()=>{ try{ localStorage.setItem(KEY,JSON.stringify(S)); }catch(e){ alert('Speichern ging nicht: '+e.message); } };
 const day=(t=Date.now())=>{ const d=new Date(t); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); };
@@ -13,7 +13,7 @@ const SPEED={foot:1.3,bike:4.2,car:8}, FAST={foot:1.7,bike:7,car:25}, GM={foot:'
 const map=L.map('map',{preferCanvas:true}).setView([52.51,13.4],12);
 L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap-Mitwirkende'}).addTo(map);
 const dots=L.layerGroup().addTo(map), routeL=L.layerGroup().addTo(map); let me;
-function drawDots(){ dots.clearLayers(); S.places.forEach(p=>{ const d=doneToday(p.id); L.circleMarker([p.lat,p.lng],{radius:6,weight:2,color:'#fff',fillColor:d?'#0a7a3d':'#6b6a64',fillOpacity:1}).bindPopup(esc(p.name)+(d?'<br>heute erledigt':'')).addTo(dots); }); }
+function drawDots(){ dots.clearLayers(); S.places.forEach(p=>{ const d=doneToday(p.id); L.circleMarker([p.lat,p.lng],{radius:6,weight:2,color:'#fff',fillColor:d?'#0a7a3d':'#6b6a64',fillOpacity:1}).bindPopup(esc(p.name)+(d?'<br>heute erledigt':'')).on('click',e=>choose(e)).addTo(dots); }); }
 
 /* --- Externe Dienste --- */
 async function getJson(u){ const c=new AbortController(), t=setTimeout(()=>c.abort(),15000); try{ const r=await fetch(u,{signal:c.signal}); if(!r.ok) throw Error('HTTP '+r.status); return await r.json(); } finally{ clearTimeout(t); } }
@@ -36,38 +36,47 @@ const locate=()=>new Promise((ok,no)=>navigator.geolocation?navigator.geolocatio
 /* --- Route planen --- */
 let mode='foot', kind='way', R=null;
 const seg=(id,cb)=>$(id).onclick=e=>{ const b=e.target.closest('button'); if(!b) return; [...$(id).children].forEach(x=>{ x.classList.toggle('on',x===b); x.setAttribute('aria-pressed',x===b); }); cb(b.dataset.v); };
-seg('mode',v=>{ mode=v; $('dwell').value=S.dwell[v]; });
+seg('mode',v=>{ mode=v; $('parkBox').hidden=v!=='car'; });
 seg('kind',v=>{ kind=v; $('toBox').hidden=v==='tour'; $('budL').textContent=v==='tour'?'Gesamtzeit der Tour (Minuten)':'Umweg-Budget (Minuten zusätzlich)'; $('bud').value=v==='tour'?60:10; });
-$('dwell').value=S.dwell[mode]; $('dwell').onchange=()=>{ S.dwell[mode]=Math.max(0,+$('dwell').value||0); save(); };
-$('here').onclick=()=>{ $('from').value=''; $('from').focus(); };
+['secs','park'].forEach(k=>{ $(k).value=S[k]; $(k).onchange=()=>{ S[k]=Math.max(0,+$(k).value||0); $(k).value=S[k]; save(); }; });
+/* Start und Ziel: Adresse, aktueller Standort oder Punkt auf der Karte */
+const HERE='Mein aktueller Standort', spot={from:null,to:null}, flag={}; let picking=null;
+function mark(k,p){ flag[k]?.remove(); flag[k]=null; spot[k]=p; if(p) flag[k]=L.marker([p.lat,p.lng],{icon:L.divIcon({className:'',html:`<div class="pt">${k==='from'?'Start':'Ziel'}</div>`,iconSize:[0,0]}),interactive:false}).addTo(map); }
+function pick(k){ picking=k; $('map').classList.toggle('pick',!!k); $('pickMsg').textContent=k?`Tippe auf der Karte auf ${k==='from'?'deinen Start':'dein Ziel'}.`:''; document.querySelectorAll('[data-pick]').forEach(b=>b.textContent=b.dataset.pick===k?'Abbrechen':'Auf Karte wählen'); if(k) $('pickMsg').scrollIntoView({block:'start'}); }
+document.querySelectorAll('[data-pick]').forEach(b=>b.onclick=()=>pick(picking===b.dataset.pick?null:b.dataset.pick));
+const choose=e=>{ if(!picking) return; const k=picking; map.closePopup(); mark(k,{lat:e.latlng.lat,lng:e.latlng.lng}); $(k).value=`Kartenpunkt (${e.latlng.lat.toFixed(5)}, ${e.latlng.lng.toFixed(5)})`; pick(null); $(k).scrollIntoView({block:'center'}); };
+map.on('click',choose);
+['from','to'].forEach(k=>{ $(k).oninput=()=>mark(k,null); $(k).onfocus=()=>$(k).select(); });
+$('here').onclick=async()=>{ mark('from',null); $('from').value=HERE; $('msg').textContent='Suche deinen Standort …'; try{ const p=await locate(); if($('from').value===HERE&&!spot.from){ mark('from',p); spot.from=null; map.setView([p.lat,p.lng],15); } $('msg').textContent=''; }catch(e){ $('msg').textContent=e.message; } };
+const point=async k=>{ const v=$(k).value.trim(); if(spot[k]) return spot[k]; if(k==='from'&&(!v||v===HERE)){ const p=await locate(); mark('from',p); spot.from=null; return p; } const p=await geocode(v); return p; };
 $('go').onclick=async()=>{
   const b=$('go'); b.disabled=true; $('msg').textContent='Route wird berechnet …'; $('res').innerHTML=''; routeL.clearLayers(); R=null;
   try{
     const bud=+$('bud').value*60; if(!(bud>0)) throw Error('Bitte ein Zeitbudget über 0 angeben.');
     if(!S.places.length) throw Error('Noch keine Standorte. Importiere sie unter „Orte“ oder lade die Demo-Daten.');
     if(kind==='way'&&!$('to').value.trim()) throw Error('Bitte ein Ziel eingeben.');
-    const A=$('from').value.trim()?await geocode($('from').value):await locate();
-    const B=kind==='tour'?{...A}:await geocode($('to').value);
-    const dw=S.dwell[mode]*60, direct=kind==='tour'?0:dist(A,B)*1.3/SPEED[mode];
+    const A=await point('from');
+    const B=kind==='tour'?{...A}:await point('to');
+    const dw=S.secs+(mode==='car'?S.park*60:0), direct=kind==='tour'?0:dist(A,B)*1.3/SPEED[mode];
     const c=S.places.filter(p=>!doneToday(p.id)).map(p=>({p,d:dist(A,p)+dist(p,B)}))
-      .filter(x=>x.d/FAST[mode]+dw<=direct*1.5+bud*2).sort((a,b)=>a.d-b.d).slice(0,90).map(x=>x.p);
+      .filter(x=>x.d/FAST[mode]+dw<=direct*1.5+bud*2).sort((a,b)=>a.d-b.d).slice(0,98).map(x=>x.p);
     const nodes=[A,B,...c], {D,est}=await matrix(mode,nodes); if(kind==='tour') D[0][1]=D[1][0]=0;
     if(D[0][1]>=1e9) throw Error('Zwischen Start und Ziel gibt es keine Verbindung.');
     const base=kind==='tour'?0:D[0][1]; let prev=[0,1];
     const vars=[.5,1,1.5,2].map(f=>{ prev=solve(D,base+bud*f,dw,{start:prev}); return {bud:bud*f,path:prev,cost:pathCost(D,prev,dw)}; });
-    R={nodes,vars,base,est,mode,kind,sel:1}; $('msg').textContent=est?'Der Routendienst war nicht erreichbar. Die Zeiten sind aus der Luftlinie geschätzt.':''; await show();
+    R={nodes,vars,base,full:c.length===98,est,mode,kind,sel:1}; $('msg').textContent=R.full&&vars[1].path.length>85?'Für die Berechnung zählen höchstens 98 Standorte in der Nähe. Bei so viel Zeit wäre eventuell noch mehr möglich.':est?'Der Routendienst war nicht erreichbar. Die Zeiten sind aus der Luftlinie geschätzt.':''; await show();
   }catch(e){ $('msg').textContent=e.message; } b.disabled=false; };
 async function show(){
   const r=R,v=r.vars[r.sel], pts=v.path.map(i=>r.nodes[i]), stops=v.path.slice(1,-1).map(i=>r.nodes[i]), way=r.kind==='way';
   // Google Maps nimmt höchstens 9 Zwischenstopps, längere Touren werden geteilt
   const links=[]; for(let i=0;i<pts.length-1;i+=10){ const s=pts.slice(i,i+11), f=p=>p.lat+','+p.lng;
     links.push('https://www.google.com/maps/dir/?api=1&travelmode='+GM[r.mode]+'&origin='+f(s[0])+'&destination='+f(s.at(-1))+(s.length>2?'&waypoints='+encodeURIComponent(s.slice(1,-1).map(f).join('|')):'')); }
-  $('res').innerHTML=`<div class="card"><b>${stops.length} Check-ins, ${stops.length*S.pts} Punkte</b><br><span class="mute">${min(v.cost)} insgesamt${way?`, davon ${min(Math.max(0,v.cost-r.base))} Umweg`:''}, inklusive Check-in-Zeit</span>
+  $('res').innerHTML=`<div class="card"><b>${stops.length} Check-ins, ${stops.length*S.pts} Punkte</b><br><span class="mute">${min(v.cost)} insgesamt${way?`, davon ${min(Math.max(0,v.cost-r.base))} Umweg`:''}, inklusive ${S.secs} Sekunden pro Check-in${r.mode==='car'&&S.park?` und ${String(S.park).replace('.',',')} Min. Parken pro Stopp`:''}</span>
   ${stops.length?links.map((l,i)=>`<a href="${esc(l)}" target="_blank" rel="noopener"><button class="p w">In Google Maps öffnen${links.length>1?` (Teil ${i+1} von ${links.length})`:''}</button></a>`).join(''):'<p>In diesem Budget liegt kein offener Standort. Erhöhe die Minuten.</p>'}</div>
   <div class="card"><table><tr><th>${way?'Umweg-Budget':'Tourzeit'}</th><th>Check-ins</th><th>Punkte</th><th></th></tr>${r.vars.map((x,i)=>`<tr class="${i===r.sel?'sel':''}"><td>${min(x.bud)}</td><td>${x.path.length-2}</td><td>${(x.path.length-2)*S.pts}</td><td>${i===r.sel?'gewählt':`<button data-var="${i}">Wählen</button>`}</td></tr>`).join('')}</table></div>
   ${stops.length?`<div class="card">${stops.map((p,i)=>item(p,i+1)).join('')}</div>`:''}`;
   routeL.clearLayers(); const ll=pts.map(p=>[p.lat,p.lng]); map.fitBounds(L.latLngBounds(ll).pad(.15),{maxZoom:16});
-  stops.forEach((p,i)=>L.marker([p.lat,p.lng],{icon:L.divIcon({className:'',html:`<div class="pin">${i+1}</div>`,iconSize:[28,28]})}).bindPopup(esc(p.name)).addTo(routeL));
+  stops.forEach((p,i)=>L.marker([p.lat,p.lng],{icon:L.divIcon({className:'',html:`<div class="pin">${i+1}</div>`,iconSize:[28,28]})}).bindPopup(esc(p.name)).on('click',choose).addTo(routeL));
   let line=ll,dash='6 8'; if(!r.est&&pts.length>1) try{ const j=await osrm('route',r.mode,pts,'overview=full&geometries=geojson'); line=j.routes[0].geometry.coordinates.map(c=>[c[1],c[0]]); dash=null; }catch(e){}
   if(R===r&&r.vars[r.sel]===v) L.polyline(line,{color:'#2a78d6',weight:5,opacity:.8,dashArray:dash}).addTo(routeL);
 }
