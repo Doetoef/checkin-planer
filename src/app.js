@@ -36,8 +36,9 @@ const locate=()=>new Promise((ok,no)=>navigator.geolocation?navigator.geolocatio
 /* --- Route planen --- */
 let mode='foot', kind='way', R=null;
 const seg=(id,cb)=>$(id).onclick=e=>{ const b=e.target.closest('button'); if(!b) return; [...$(id).children].forEach(x=>{ x.classList.toggle('on',x===b); x.setAttribute('aria-pressed',x===b); }); cb(b.dataset.v); };
-seg('mode',v=>{ mode=v; $('parkBox').hidden=v!=='car'; });
-seg('kind',v=>{ kind=v; $('toBox').hidden=v==='tour'; $('budL').textContent=v==='tour'?'Gesamtzeit der Tour (Minuten)':'Umweg-Budget (Minuten zusätzlich)'; $('bud').value=v==='tour'?60:10; });
+const parkShow=()=>{ $('parkBox').hidden=mode!=='car'||kind==='walk'; };
+seg('mode',v=>{ mode=v; parkShow(); });
+seg('kind',v=>{ kind=v; const w=v==='walk'; pick(null); $('toBox').hidden=v!=='way'; $('fromBox').hidden=$('modeBox').hidden=w; $('walkInfo').hidden=!w; $('go').textContent=w?'Top-Routen finden':'Beste Route finden'; parkShow(); $('budL').textContent=w?'Dauer des Spaziergangs (Minuten)':v==='tour'?'Gesamtzeit der Tour (Minuten)':'Umweg-Budget (Minuten zusätzlich)'; $('bud').value=v==='way'?10:60; });
 ['secs','park'].forEach(k=>{ $(k).value=S[k]; $(k).onchange=()=>{ S[k]=Math.max(0,+$(k).value||0); $(k).value=S[k]; save(); }; });
 /* Start und Ziel: Adresse, aktueller Standort oder Punkt auf der Karte */
 const HERE='Mein aktueller Standort', spot={from:null,to:null}, flag={}; let picking=null;
@@ -54,6 +55,7 @@ $('go').onclick=async()=>{
   try{
     const bud=+$('bud').value*60; if(!(bud>0)) throw Error('Bitte ein Zeitbudget über 0 angeben.');
     if(!S.places.length) throw Error('Noch keine Standorte. Importiere sie unter „Orte“ oder lade die Demo-Daten.');
+    if(kind==='walk'){ await walk(bud); b.disabled=false; return; }
     if(kind==='way'&&!$('to').value.trim()) throw Error('Bitte ein Ziel eingeben.');
     const A=await point('from');
     const B=kind==='tour'?{...A}:await point('to');
@@ -66,23 +68,33 @@ $('go').onclick=async()=>{
     const vars=[.5,1,1.5,2].map(f=>{ prev=solve(D,base+bud*f,dw,{start:prev}); return {bud:bud*f,path:prev,cost:pathCost(D,prev,dw)}; });
     R={nodes,vars,base,full:c.length===98,est,mode,kind,sel:1}; $('msg').textContent=R.full&&vars[1].path.length>85?'Für die Berechnung zählen höchstens 98 Standorte in der Nähe. Bei so viel Zeit wäre eventuell noch mehr möglich.':est?'Der Routendienst war nicht erreichbar. Die Zeiten sind aus der Luftlinie geschätzt.':''; await show();
   }catch(e){ $('msg').textContent=e.message; } b.disabled=false; };
+const street=p=>(p.address||p.name).split(',')[0].replace(/\s+\d.*$/,'');
+function area(stops){ const n={}; stops.forEach(p=>{ const s=street(p); n[s]=(n[s]||0)+1; }); const top=Object.entries(n).sort((a,b)=>b[1]-a[1]).slice(0,2).map(x=>x[0]); const z={}; stops.forEach(p=>{ const m=(p.address||'').match(/\b\d{5}\b/); if(m) z[m[0]]=(z[m[0]]||0)+1; }); const plz=Object.entries(z).sort((a,b)=>b[1]-a[1])[0]; return top.join(' und ')+(plz?` (${plz[0]})`:''); }
+async function walk(T){
+  const time=(a,b)=>dist(a,b)*1.3/SPEED.foot, open=S.places.filter(p=>!doneToday(p.id));
+  const {routes,est}=await findWalks(open,T,S.secs,time,async c=>{ const m=await matrix('foot',c); await pause(1000); return m; },5,async n=>{ $('msg').textContent=`Suche Top-Route ${n} von 5 …`; await pause(30); });
+  if(!routes.length) throw Error('Keine passende Route gefunden. Erhöhe die Minuten.');
+  R={walk:true,kind:'walk',mode:'foot',est,sel:0,vars:routes.map(x=>({...x,title:area(x.stops)}))}; $('msg').textContent=est?'Der Routendienst war nicht erreichbar. Die Zeiten sind teilweise aus der Luftlinie geschätzt.':''; await show(); }
 async function show(){
-  const r=R,v=r.vars[r.sel], pts=v.path.map(i=>r.nodes[i]), stops=v.path.slice(1,-1).map(i=>r.nodes[i]), way=r.kind==='way';
+  const r=R,v=r.vars[r.sel], stops=r.walk?v.stops:v.path.slice(1,-1).map(i=>r.nodes[i]), pts=r.walk?stops:v.path.map(i=>r.nodes[i]), way=r.kind==='way';
   // Google Maps nimmt höchstens 9 Zwischenstopps, längere Touren werden geteilt
   const links=[]; for(let i=0;i<pts.length-1;i+=10){ const s=pts.slice(i,i+11), f=p=>p.lat+','+p.lng;
     links.push('https://www.google.com/maps/dir/?api=1&travelmode='+GM[r.mode]+'&origin='+f(s[0])+'&destination='+f(s.at(-1))+(s.length>2?'&waypoints='+encodeURIComponent(s.slice(1,-1).map(f).join('|')):'')); }
-  $('res').innerHTML=`<div class="card"><b>${stops.length} Check-ins, ${stops.length*S.pts} Punkte</b><br><span class="mute">${min(v.cost)} insgesamt${way?`, davon ${min(Math.max(0,v.cost-r.base))} Umweg`:''}, inklusive ${S.secs} Sekunden pro Check-in${r.mode==='car'&&S.park?` und ${String(S.park).replace('.',',')} Min. Parken pro Stopp`:''}</span>
-  ${stops.length?links.map((l,i)=>`<a href="${esc(l)}" target="_blank" rel="noopener"><button class="p w">In Google Maps öffnen${links.length>1?` (Teil ${i+1} von ${links.length})`:''}</button></a>`).join(''):'<p>In diesem Budget liegt kein offener Standort. Erhöhe die Minuten.</p>'}</div>
-  <div class="card"><table><tr><th>${way?'Umweg-Budget':'Tourzeit'}</th><th>Check-ins</th><th>Punkte</th><th></th></tr>${r.vars.map((x,i)=>`<tr class="${i===r.sel?'sel':''}"><td>${min(x.bud)}</td><td>${x.path.length-2}</td><td>${(x.path.length-2)*S.pts}</td><td>${i===r.sel?'gewählt':`<button data-var="${i}">Wählen</button>`}</td></tr>`).join('')}</table></div>
+  if(r.walk&&pts.length===1) links.push('https://www.google.com/maps/dir/?api=1&travelmode=walking&destination='+pts[0].lat+','+pts[0].lng);
+  const first=r.walk?`<p>Start: ${esc(stops[0].name)}, ${esc(stops[0].address||'')}<br>Ende: ${esc(stops.at(-1).name)}, ${esc(stops.at(-1).address||'')}</p><a href="https://www.google.com/maps/dir/?api=1&amp;travelmode=transit&amp;destination=${stops[0].lat},${stops[0].lng}" target="_blank" rel="noopener"><button class="w">Anfahrt zum Startpunkt</button></a>`:'';
+  $('res').innerHTML=`<div class="card">${r.walk?`<span class="mute">Platz ${r.sel+1}: ${esc(v.title)}</span><br>`:''}<b>${stops.length} Check-ins, ${stops.length*S.pts} Punkte</b><br><span class="mute">${min(v.cost)} insgesamt${way?`, davon ${min(Math.max(0,v.cost-r.base))} Umweg`:''}, inklusive ${S.secs} Sekunden pro Check-in${r.mode==='car'&&S.park?` und ${String(S.park).replace('.',',')} Min. Parken pro Stopp`:''}</span>
+  ${first}${stops.length?links.map((l,i)=>`<a href="${esc(l)}" target="_blank" rel="noopener"><button class="p w">In Google Maps öffnen${links.length>1?` (Teil ${i+1} von ${links.length})`:''}</button></a>`).join(''):'<p>In diesem Budget liegt kein offener Standort. Erhöhe die Minuten.</p>'}</div>
+  <div class="card"><table><tr><th>${r.walk?'Gegend':way?'Umweg-Budget':'Tourzeit'}</th><th>Check-ins</th><th>Punkte</th><th></th></tr>${r.vars.map((x,i)=>`<tr class="${i===r.sel?'sel':''}"><td>${r.walk?`${i+1}. ${esc(x.title)}`:min(x.bud)}</td><td>${cnt(x)}</td><td>${cnt(x)*S.pts}</td><td>${i===r.sel?'gewählt':`<button data-var="${i}">Wählen</button>`}</td></tr>`).join('')}</table></div>
   ${stops.length?`<div class="card">${stops.map((p,i)=>item(p,i+1)).join('')}</div>`:''}`;
   routeL.clearLayers(); const ll=pts.map(p=>[p.lat,p.lng]); map.fitBounds(L.latLngBounds(ll).pad(.15),{maxZoom:16});
   stops.forEach((p,i)=>L.marker([p.lat,p.lng],{icon:L.divIcon({className:'',html:`<div class="pin">${i+1}</div>`,iconSize:[28,28]})}).bindPopup(esc(p.name)).on('click',choose).addTo(routeL));
   let line=ll,dash='6 8'; if(!r.est&&pts.length>1) try{ const j=await osrm('route',r.mode,pts,'overview=full&geometries=geojson'); line=j.routes[0].geometry.coordinates.map(c=>[c[1],c[0]]); dash=null; }catch(e){}
   if(R===r&&r.vars[r.sel]===v) L.polyline(line,{color:'#2a78d6',weight:5,opacity:.8,dashArray:dash}).addTo(routeL);
 }
+const cnt=x=>x.stops?x.stops.length:x.path.length-2;
 const item=(p,n)=>`<div class="li">${n?`<span class="num">${n}</span>`:''}<div>${esc(p.name)}<br><small>${esc(p.address||p.lat.toFixed(5)+', '+p.lng.toFixed(5))}${p.approx?'<br>Lage nur ungefähr':''}</small></div>${doneToday(p.id)?'<span class="ok">Erledigt</span>':`<button data-ci="${esc(p.id)}">Check-in erledigt</button>`}</div>`;
 document.addEventListener('click',e=>{ const t=e.target.closest('button'); if(!t) return;
-  if(t.dataset.var){ R.sel=+t.dataset.var; show(); }
+  if(t.dataset.var){ R.sel=+t.dataset.var; show(); $('res').scrollIntoView({block:'start'}); }
   if(t.dataset.ci){ const p=S.places.find(x=>x.id===t.dataset.ci); if(p&&!doneToday(p.id)){ S.log.push({id:p.id,name:p.name,t:Date.now(),pts:S.pts}); save(); t.outerHTML='<span class="ok">Erledigt</span>'; refresh(); if(near===p.id) $('live').textContent=''; } }
   if(t.dataset.undo){ S.log=S.log.filter(l=>l.t!==+t.dataset.undo); save(); refresh(); if(R) show(); }
   if(t.dataset.del&&confirm('Standort löschen?')){ S.places=S.places.filter(p=>p.id!==t.dataset.del); save(); refresh(); } });

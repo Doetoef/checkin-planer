@@ -25,7 +25,7 @@ function solve(D,limit,dwell,opts={}){
       p=p.slice(); p.splice(at,0,k); used.add(k); cost+=b+dwell; } };
   const better=(a,b)=>a.length>b.length||(a.length===b.length&&pathCost(D,a,dwell)<pathCost(D,b,dwell)-1e-6);
   let best=opts.start?opts.start.slice():[0,1], cur=best;
-  for(let it=0;it<iters&&(it<3||Date.now()-t0<1500);it++){ // höchstens etwa 1,5 Sekunden suchen
+  for(let it=0;it<iters&&(it<3||Date.now()-t0<(opts.ms||1500));it++){ // Suchzeit begrenzen
     let p=cur.slice();
     if(it%60===59) p=[0,1];
     else { let k=Math.min(p.length-2,1+Math.floor(rnd()*3)); if(k>0) p.splice(1+Math.floor(rnd()*(p.length-1-k)),k); }
