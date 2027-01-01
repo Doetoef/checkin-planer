@@ -1,17 +1,40 @@
-<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="strict-origin-when-cross-origin"><title>Check-in-Planer</title><style>/*LEAFLETCSS*/
-/*APPCSS*/</style></head><body><main>
-<section id="plan" class="on"><div id="live" class="msg" role="status"></div><div id="pickMsg" class="msg" role="status"></div><div id="map"></div>
-<div class="seg" id="kind"><button class="on" data-v="way" aria-pressed="true">Weg mit Ziel</button><button data-v="tour" aria-pressed="false">Rundtour</button><button data-v="walk" aria-pressed="false">Sonntags&shy;spaziergang</button></div>
-<p id="walkInfo" class="mute" hidden>Findet die Spaziergänge mit den meisten Check-ins in deiner ganzen Standortliste. Start und Ende sind frei.</p>
-<div id="fromBox"><label for="from">Start</label><input id="from" placeholder="Straße, Hausnummer, Ort" value="Mein aktueller Standort"><div class="row sub"><button id="here">Meinen aktuellen Standort verwenden</button><button data-pick="from">Auf Karte wählen</button></div></div>
-<div id="toBox"><label for="to">Ziel</label><input id="to" placeholder="Straße, Hausnummer, Ort"><div class="row sub"><button data-pick="to">Auf Karte wählen</button></div></div>
-<div id="modeBox"><label>Unterwegs mit</label><div class="seg" id="mode"><button class="on" data-v="foot" aria-pressed="true">Zu Fuß</button><button data-v="bike" aria-pressed="false">Rad</button><button data-v="car" aria-pressed="false">Auto</button></div></div>
-<div class="row"><div><label for="bud" id="budL">Umweg-Budget (Minuten zusätzlich)</label><input id="bud" type="number" inputmode="numeric" min="1" value="10"></div><div><label for="secs">Sekunden pro Check-in</label><input id="secs" type="number" inputmode="numeric" min="0"></div></div><div id="parkBox" hidden><label for="park">Halten und Parken pro Stopp (Minuten)</label><input id="park" type="number" inputmode="decimal" min="0" step="0.5"></div>
-<button id="go" class="p w">Beste Route finden</button><button id="track" class="w">Unterwegs-Modus starten</button>
-<div id="msg" class="msg" role="status"></div><div id="res"></div></section>
-<section id="orte"><h2>Standorte (<span id="cnt">0</span>)</h2><div class="card"><label for="txt">Pro Zeile: Name; Adresse; Breitengrad; Längengrad. Ohne Koordinaten wird die Adresse gesucht.</label><textarea id="txt" rows="5" placeholder="Beispielbar; Musterstraße 1, 10999 Berlin; 52.4990; 13.4180"></textarea><button id="imp" class="p w">Importieren</button><label for="file">Oder Datei wählen (CSV mit Semikolon oder JSON)</label><input id="file" type="file" accept=".csv,.json,.txt"><div id="impMsg" class="msg" role="status"></div><div class="row"><button id="demo" class="w">Demo-Daten laden</button><button id="undemo" class="w">Demo-Daten entfernen</button></div><button id="share" class="w">Standortliste für Freunde exportieren</button></div>
-<label for="q">Suchen</label><input id="q" type="search"><div class="card" id="plist"></div></section>
-<section id="dash"><h2>Dashboard</h2><div class="tiles" id="tiles"></div><div class="card"><b>Punkte pro Tag, letzte 14 Tage</b><div id="tip" class="mute"></div><div id="chart"></div></div><h2>Verlauf</h2><div class="card" id="hist"></div><h2>Sicherung</h2><div class="card"><button id="backup" class="w" style="margin-top:0">Backup herunterladen</button><label for="restore">Backup einspielen</label><input id="restore" type="file" accept=".json"></div></section>
-</main><nav><button class="on" data-t="plan">Route</button><button data-t="orte">Orte</button><button data-t="dash">Dashboard</button></nav>
+<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="referrer" content="strict-origin-when-cross-origin"><meta name="theme-color" content="#ffcb1f"><title>Check-in-Planer</title><link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png"><style>/*LEAFLETCSS*/
+/*FONT*/
+/*APPCSS*/</style></head><body>
+<div id="stage">
+  <div id="mapwrap"><div id="map"></div>
+    <div id="pickbar" hidden><span id="pickMsg" role="status"></span><button id="pickX">Abbrechen</button></div>
+    <div id="hud" hidden><button id="quit" class="round" data-i="x" aria-label="Tour beenden"></button><div class="prog"><div class="pl"><b id="hudN"></b><span id="hudP"></span></div><div class="bar"><i id="hudB"></i></div></div></div>
+    <button id="loc" class="round" data-i="locate-fixed" aria-label="Meinen Standort zeigen"></button></div>
+  <div id="sheet">
+    <div id="form">
+      <div id="resume"></div>
+      <div class="kinds" id="kind"><button data-v="walk"><span data-i="footprints"></span>Spaziergang</button><button data-v="way"><span data-i="route"></span>Auf dem Weg</button><button data-v="tour"><span data-i="repeat"></span>Rundtour</button></div>
+      <p class="hint" id="kindInfo"></p>
+      <div id="fromBox" class="place"><label for="from">Start</label><input id="from" placeholder="Straße, Hausnummer, Ort" autocomplete="off"><div class="chips"><button id="here"><span data-i="locate-fixed"></span>Aktueller Standort</button><button data-pick="from"><span data-i="map-pin"></span>Auf Karte wählen</button></div></div>
+      <div id="toBox" class="place"><label for="to">Ziel</label><input id="to" placeholder="Straße, Hausnummer, Ort" autocomplete="off"><div class="chips"><button data-pick="to"><span data-i="map-pin"></span>Auf Karte wählen</button></div></div>
+      <div class="two"><div><label for="bud" id="budL"></label><div class="step"><button id="less" data-i="minus" aria-label="Weniger Zeit"></button><div class="num"><input id="bud" type="number" inputmode="numeric" min="1"><span>Min.</span></div><button id="more" data-i="plus" aria-label="Mehr Zeit"></button></div></div>
+      <div id="modeBox"><span class="lab">Unterwegs mit</span><div class="modes" id="mode"><button data-v="foot" data-i="footprints" aria-label="Zu Fuß"></button><button data-v="bike" data-i="bike" aria-label="Fahrrad"></button><button data-v="car" data-i="car" aria-label="Auto"></button></div></div></div>
+      <div id="msg" role="status"></div>
+      <button id="go" class="cta"></button>
+      <button id="free" class="link">Ohne Plan loslaufen</button>
+    </div>
+    <div id="res" hidden></div>
+    <div id="tour" hidden></div>
+  </div>
+</div>
+<section class="page" id="orte" hidden><header><h1>Orte</h1><p><span id="cnt"></span></p></header><div class="in">
+  <div class="search"><span data-i="search"></span><input id="q" type="search" placeholder="Name oder Straße suchen" aria-label="Standorte suchen"></div><div id="plist" class="list"></div>
+  <div id="fails"></div>
+  <details id="impBox"><summary><span data-i="upload"></span>Standorte importieren und teilen</summary><div class="box"><label for="file">Datei wählen (CSV mit Semikolon oder JSON)</label><input id="file" type="file" accept=".csv,.json,.txt"><label for="txt">Oder einfügen, pro Zeile: Name; Adresse; Breitengrad; Längengrad</label><textarea id="txt" rows="4" placeholder="Beispielbar; Musterstraße 1, 10999 Berlin; 52.4990; 13.4180"></textarea><button id="imp" class="btn">Importieren</button><div id="impMsg" role="status"></div><button id="share" class="btn line"><span data-i="share-2"></span>Liste für Freunde exportieren</button><div class="two"><button id="demo" class="btn line">Demo laden</button><button id="undemo" class="btn line">Demo entfernen</button></div></div></details></div></section>
+<section class="page" id="dash" hidden><header class="hero"><p>Deine Punkte</p><div id="total"></div><div id="tiles"></div></header><div class="in">
+  <h2>Letzte 14 Tage</h2><p id="tip" class="hint"></p><div id="chart"></div>
+  <h2>Verlauf</h2><div id="hist" class="list"></div>
+  <h2>Einstellungen</h2><div class="set"><label for="secs">Sekunden pro Check-in</label><input id="secs" type="number" inputmode="numeric" min="0"></div><div class="set"><label for="park">Parken pro Halt mit dem Auto (Minuten)</label><input id="park" type="number" inputmode="decimal" min="0" step="0.5"></div><div class="set"><label for="pts">Punkte pro Check-in</label><input id="pts" type="number" inputmode="numeric" min="0"></div>
+  <button id="splitHelp" class="btn line"><span data-i="columns-2"></span>Zwei Apps gleichzeitig nutzen</button>
+  <h2>Sicherung</h2><button id="backup" class="btn line"><span data-i="download"></span>Backup herunterladen</button><label for="restore">Backup einspielen</label><input id="restore" type="file" accept=".json"></div></section>
+<nav><button data-t="plan"><span data-i="map"></span>Planen</button><button data-t="orte"><span data-i="store"></span>Orte</button><button data-t="dash"><span data-i="trophy"></span>Punkte</button></nav>
+<div id="toast" role="status" hidden></div>
+<dialog id="split"><h2>Zwei Apps, ein Bildschirm</h2><p>So musst du unterwegs nicht hin und her wechseln:</p><ol><li>Öffne nacheinander die Treue-App und den Check-in-Planer.</li><li>Wische von unten nach oben und halte kurz, bis du die offenen Apps siehst.</li><li>Tippe oben auf das Symbol des Check-in-Planers und wähle <b>Splitscreen</b> oder <b>Geteilter Bildschirm</b>.</li><li>Wähle die Treue-App als zweite App.</li></ol><p>Der Planer passt sich an die halbe Höhe an.</p><button class="cta" id="splitOk">Verstanden</button></dialog>
 <script>/*LEAFLETJS*/</script><script>/*SOLVER*/
 /*APP*/</script></body></html>
